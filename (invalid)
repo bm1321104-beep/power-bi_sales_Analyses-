@@ -1,0 +1,148 @@
+
+import csv
+import re
+from datetime import datetime
+
+input_file = "messy_ecommerce_sales_data.csv"
+output_file = "Cleaned_Data.csv"
+
+def clean_number(value):
+    value = value.strip().replace("$", "").replace(",", "")
+    try:
+        return float(value)
+    except ValueError:
+        return ""
+
+def clean_date(value):
+    value = value.strip()
+    formats = [
+        "%Y-%m-%d",
+        "%m/%d/%Y",
+        "%d/%m/%Y",
+        "%b %d %Y",
+        "%B %d %Y"
+    ]
+    for fmt in formats:
+        try:
+            return datetime.strptime(value, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return ""
+
+try:
+    with open(input_file, "r", encoding="utf-8-sig", newline="") as file:
+        reader = csv.DictReader(file)
+        rows = list(reader)
+
+    # تنظيف أسماء الأعمدة
+    for row in rows:
+        row = {k.strip(): v for k, v in row.items()}
+        row_keys = list(row.keys())
+        # سيتم التعامل مع أسماء الأعمدة في الخطوة التالية
+
+    with open(input_file, "r", encoding="utf-8-sig", newline="") as file:
+        reader = csv.DictReader(file)
+        headers = [h.strip() for h in reader.fieldnames]
+        rows = [
+            {h.strip(): (row.get(h) or "").strip()
+             for h in reader.fieldnames}
+            for row in reader
+        ]
+
+    # حذف الصفوف الفارغة والتكرارات
+    unique_rows = []
+    seen = set()
+
+    for row in rows:
+        if not any(row.values()):
+            continue
+        key = tuple(row.get(h, "") for h in headers)
+        if key not in seen:
+            seen.add(key)
+            unique_rows.append(row)
+
+    rows = unique_rows
+
+    # تنظيف النصوص
+    text_columns = [
+        "Customer_Name", "Product",
+        "Category", "Payment_Method", "Status"
+    ]
+
+    for row in rows:
+        for col in text_columns:
+            if col in row and row[col]:
+                row[col] = row[col].strip().title()
+
+    # توحيد التصنيفات
+    category_map = {
+        "Electronic": "Electronics",
+        "Electronics": "Electronics",
+        "Sports": "Sports",
+        "Home": "Home",
+        "Clothing": "Clothing",
+        "Books": "Books"
+    }
+
+    for row in rows:
+        if "Category" in row:
+            category = row["Category"]
+            row["Category"] = category_map.get(category, category)
+
+        # تصحيح التصنيف من المنتج عند فقدانه
+        product_categories = {
+            "Headphones": "Electronics",
+            "Laptop": "Electronics",
+            "Smartphone": "Electronics",
+            "Shoes": "Clothing",
+            "Jeans": "Clothing",
+            "Basketball": "Sports",
+            "Vacuum": "Home",
+            "Biography": "Books"
+        }
+
+        if not row.get("Category") and row.get("Product"):
+            row["Category"] = product_categories.get(
+                row["Product"], ""
+            )
+
+    # تنظيف الكمية والسعر والإجمالي
+    for row in rows:
+        if "Quantity" in row:
+            q = clean_number(row["Quantity"])
+            row["Quantity"] = (
+                int(q) if q != "" and q >= 0 and q.is_integer()
+                else ""
+            )
+
+        for col in ["Price", "Total"]:
+            if col in row:
+                row[col] = clean_number(row[col])
+
+        if "Order_Date" in row:
+            row["Order_Date"] = clean_date(row["Order_Date"])
+
+        # حساب الإجمالي عند توفر الكمية والسعر
+        if (
+            row.get("Total") == ""
+            and row.get("Quantity") != ""
+            and row.get("Price") != ""
+        ):
+            row["Total"] = row["Quantity"] * row["Price"]
+
+    # حفظ الملف النظيف
+    with open(output_file, "w", encoding="utf-8-sig", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=headers)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    print("Cleaning completed!")
+    print("Original rows:", len(rows) + 0)
+    print("Cleaned rows:", len(rows))
+    print("Output file:", output_file)
+
+except FileNotFoundError:
+    print("ERROR: CSV file not found!")
+    print("Put the original CSV beside this Python file.")
+except Exception as e:
+    print("ERROR:", e)
